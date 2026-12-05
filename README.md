@@ -66,6 +66,17 @@ See [obi.md](obi.md#network-flows) for the labels and caveats.
 wget https://raw.githubusercontent.com/openobserve/agents/main/linux/uninstall.sh && chmod +x uninstall.sh && sudo ./uninstall.sh
 ```
 
+## SNMP
+
+Polls network devices over SNMP (v2c or v3) and receives SNMP traps, sending interface
+and uptime metrics and an `snmp_traps` logs stream to OpenObserve. Runs as a Linux
+service, in Docker or in Kubernetes. See [snmp/README.md](snmp/README.md) for the
+metrics, Docker and Kubernetes steps, mixed credentials and troubleshooting.
+
+```bash
+curl -O https://raw.githubusercontent.com/openobserve/agents/main/snmp/install.sh && chmod +x install.sh && sudo ./install.sh {URL} {authorization_token} --devices 10.0.0.1,10.0.0.2 --community public
+```
+
 ## Mac OS X
 
 Collects host metrics, log files from the standard macOS locations, and the macOS
