@@ -1,0 +1,66 @@
+# Runs the Telegraf config made by `install.sh --config-only`, stored as the
+# openobserve-snmp Secret (key telegraf.conf) in the openobserve-snmp namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openobserve-snmp
+  namespace: openobserve-snmp
+  labels:
+    app: openobserve-snmp
+spec:
+  # One replica: more would poll every device twice.
+  replicas: 1
+  # Recreate, so an update never runs two collectors that poll every device twice.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: openobserve-snmp
+  template:
+    metadata:
+      labels:
+        app: openobserve-snmp
+    spec:
+      containers:
+        - name: telegraf
+          image: telegraf:1.40.4
+          ports:
+            - name: snmp-trap
+              containerPort: 162
+              protocol: UDP
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            # Measured about 0.3 GB per 1,000 devices; raise it for larger device lists.
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/telegraf/telegraf.conf
+              subPath: telegraf.conf
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: openobserve-snmp
+            items:
+              - key: telegraf.conf
+                path: telegraf.conf
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: snmp-traps
+  namespace: openobserve-snmp
+spec:
+  type: LoadBalancer
+  # Keeps the device's address as the trap source instead of a node address.
+  externalTrafficPolicy: Local
+  selector:
+    app: openobserve-snmp
+  ports:
+    - name: snmp-trap
+      port: 162
+      targetPort: snmp-trap
+      protocol: UDP

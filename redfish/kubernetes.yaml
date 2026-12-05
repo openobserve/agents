@@ -1,0 +1,45 @@
+# Runs the Telegraf config made by `install.sh --config-only`, stored as the
+# openobserve-redfish Secret (key telegraf.conf) in the openobserve-redfish namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openobserve-redfish
+  namespace: openobserve-redfish
+  labels:
+    app: openobserve-redfish
+spec:
+  # One replica: more would poll every BMC twice.
+  replicas: 1
+  # Recreate, so an update never runs two collectors that poll every BMC twice.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: openobserve-redfish
+  template:
+    metadata:
+      labels:
+        app: openobserve-redfish
+    spec:
+      containers:
+        - name: telegraf
+          image: telegraf:1.40.4
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            # Raise the limit for a long list of BMCs; each one is a separate Telegraf input.
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/telegraf/telegraf.conf
+              subPath: telegraf.conf
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: openobserve-redfish
+            items:
+              - key: telegraf.conf
+                path: telegraf.conf
