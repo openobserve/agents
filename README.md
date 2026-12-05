@@ -88,6 +88,17 @@ metrics, TLS options, Docker and Kubernetes steps, mixed credentials and trouble
 curl -O https://raw.githubusercontent.com/openobserve/agents/main/gnmi/install.sh && chmod +x install.sh && sudo ./install.sh {URL} {authorization_token} --devices 10.0.0.1:6030,10.0.0.2:57400 --username monitor --password 'secret'
 ```
 
+## Redfish
+
+Polls server management controllers (BMCs) over Redfish and sends temperature, fan,
+power and component health metrics to OpenObserve. Runs as a Linux service, in Docker or
+in Kubernetes. See [redfish/README.md](redfish/README.md) for the metrics, TLS and system id,
+Docker and Kubernetes steps, mixed logins and troubleshooting.
+
+```bash
+curl -O https://raw.githubusercontent.com/openobserve/agents/main/redfish/install.sh && chmod +x install.sh && sudo ./install.sh {URL} {authorization_token} --devices 10.0.0.11,10.0.0.12 --username monitor --password 'change-me' --system-id 1 --insecure-skip-verify
+```
+
 ## Mac OS X
 
 Collects host metrics, log files from the standard macOS locations, and the macOS
