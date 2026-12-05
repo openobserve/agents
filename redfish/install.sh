@@ -115,6 +115,8 @@ check_value() {
     esac
 }
 
+check_value URL "$URL"
+
 # Telegraf reads @{store:key} in credentials as a secret-store reference and fails on it.
 check_credential() {
     check_value "$1" "$2"
@@ -309,7 +311,7 @@ else
 fi
 
 # Drops repeated devices; the first profile given for a device wins.
-DEVICE_LINES=$(printf '%s\n' ${DEVICE_ENTRIES[@]+"${DEVICE_ENTRIES[@]}"} | awk 'NF && !seen[$1]++')
+DEVICE_LINES=$(printf '%s\n' ${DEVICE_ENTRIES[@]+"${DEVICE_ENTRIES[@]}"} | awk 'NF && !seen[tolower($1)]++')
 DEVICE_COUNT=0
 if [ -n "$DEVICE_LINES" ]; then
     DEVICE_COUNT=$(printf '%s\n' "$DEVICE_LINES" | wc -l | tr -d ' ')

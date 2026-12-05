@@ -129,6 +129,14 @@ check_value() {
 
 check_value URL "$URL"
 
+# Telegraf reads @{store:key} in credentials as a secret-store reference and fails on it.
+check_credential() {
+    check_value "$1" "$2"
+    case "$2" in
+        *'@{'*) die "$1 may not contain '@{', which Telegraf reads as a secret-store reference" ;;
+    esac
+}
+
 # First 8 hex digits of the SHA-256 of file $1.
 file_hash() {
     { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi; } | cut -c1-8
@@ -183,8 +191,10 @@ add_device() {
         fi
         if [[ "$host" =~ $IPV4_RE ]]; then
             for o in 1 2 3 4; do
-                [ "${#BASH_REMATCH[$o]}" -le 3 ] && [ "$((10#${BASH_REMATCH[$o]}))" -le 255 ] ||
+                if [ "${#BASH_REMATCH[$o]}" -gt 3 ] || [ "$((10#${BASH_REMATCH[$o]}))" -gt 255 ] ||
+                    { [ "${#BASH_REMATCH[$o]}" -gt 1 ] && [ "${BASH_REMATCH[$o]:0:1}" = 0 ]; }; then
                     die "$3: '$dev' is not a valid IPv4 address"
+                fi
             done
         fi
     fi
@@ -208,10 +218,10 @@ set_profile_key() {
     local i=$1 key=$2 val=$3 where=$4
     case "$key" in
         username)
-            check_value "$where: username" "$val"
+            check_credential "$where: username" "$val"
             P_USER[i]=$val ;;
         password)
-            check_value "$where: password" "$val"
+            check_credential "$where: password" "$val"
             P_PASS[i]=$val ;;
         tls)
             case "$val" in
@@ -320,8 +330,8 @@ else
     fi
     [ -n "$USERNAME" ] || die "--username is required with --devices"
     [ -n "$PASSWORD" ] || die "--password is required with --devices"
-    check_value --username "$USERNAME"
-    check_value --password "$PASSWORD"
+    check_credential --username "$USERNAME"
+    check_credential --password "$PASSWORD"
     if $NO_TLS && { $SKIP_VERIFY || [ -n "$TLS_CA" ]; }; then
         die "--no-tls cannot be combined with --tls-ca or --insecure-skip-verify"
     fi

@@ -126,6 +126,16 @@ check_value() {
     esac
 }
 
+check_value URL "$URL"
+
+# Telegraf reads @{store:key} in credentials as a secret-store reference and fails on it.
+check_credential() {
+    check_value "$1" "$2"
+    case "$2" in
+        *'@{'*) die "$1 may not contain '@{', which Telegraf reads as a secret-store reference" ;;
+    esac
+}
+
 # Credential profiles, one Telegraf input each. Parallel arrays, since bash 3.2 has no maps.
 P_NAME=()
 P_VERSION=()
@@ -175,8 +185,10 @@ add_device() {
         fi
         if [[ "$host" =~ $IPV4_RE ]]; then
             for o in 1 2 3 4; do
-                [ "${#BASH_REMATCH[$o]}" -le 3 ] && [ "$((10#${BASH_REMATCH[$o]}))" -le 255 ] ||
+                if [ "${#BASH_REMATCH[$o]}" -gt 3 ] || [ "$((10#${BASH_REMATCH[$o]}))" -gt 255 ] ||
+                    { [ "${#BASH_REMATCH[$o]}" -gt 1 ] && [ "${BASH_REMATCH[$o]:0:1}" = 0 ]; }; then
                     die "$3: '$dev' is not a valid IPv4 address"
+                fi
             done
         fi
     fi
@@ -234,7 +246,7 @@ set_profile_key() {
             check_value "$where: user" "$val"
             P_USER[i]=$val ;;
         auth_pass|priv_pass)
-            check_value "$where: $key" "$val"
+            check_credential "$where: $key" "$val"
             # SNMP v3 rejects shorter passwords when deriving the keys.
             [ "${#val}" -ge 8 ] || die "$where: $key must be at least 8 characters"
             if [ "$key" = auth_pass ]; then P_AUTH_PASS[i]=$val; else P_PRIV_PASS[i]=$val; fi ;;
@@ -391,8 +403,8 @@ else
         check_value --v3-user "$V3_USER"
         [ -n "$V3_AUTH_PASS" ] || die "--v3-auth-pass is required with --v3-user"
         [ -n "$V3_PRIV_PASS" ] || die "--v3-priv-pass is required with --v3-user"
-        check_value --v3-auth-pass "$V3_AUTH_PASS"
-        check_value --v3-priv-pass "$V3_PRIV_PASS"
+        check_credential --v3-auth-pass "$V3_AUTH_PASS"
+        check_credential --v3-priv-pass "$V3_PRIV_PASS"
         [ "${#V3_AUTH_PASS}" -ge 8 ] || die "--v3-auth-pass must be at least 8 characters"
         [ "${#V3_PRIV_PASS}" -ge 8 ] || die "--v3-priv-pass must be at least 8 characters"
         case "$V3_AUTH_PROTO" in
@@ -415,7 +427,7 @@ else
 fi
 
 # Drops repeated devices; the first profile given for a device wins.
-DEVICE_LINES=$(printf '%s\n' ${DEVICE_ENTRIES[@]+"${DEVICE_ENTRIES[@]}"} | awk 'NF && !seen[$1]++')
+DEVICE_LINES=$(printf '%s\n' ${DEVICE_ENTRIES[@]+"${DEVICE_ENTRIES[@]}"} | awk 'NF && !seen[tolower($1)]++')
 DEVICE_COUNT=0
 if [ -n "$DEVICE_LINES" ]; then
     DEVICE_COUNT=$(printf '%s\n' "$DEVICE_LINES" | wc -l | tr -d ' ')
