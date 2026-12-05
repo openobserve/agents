@@ -1,0 +1,42 @@
+# Runs the Telegraf config made by `install.sh --config-only`, stored as the
+# openobserve-gnmi Secret (key telegraf.conf, plus any CA files) in the openobserve-gnmi namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openobserve-gnmi
+  namespace: openobserve-gnmi
+  labels:
+    app: openobserve-gnmi
+spec:
+  # One replica: more would subscribe to every device twice.
+  replicas: 1
+  # Recreate, so an update never runs two collectors that subscribe to every device twice.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: openobserve-gnmi
+  template:
+    metadata:
+      labels:
+        app: openobserve-gnmi
+    spec:
+      containers:
+        - name: telegraf
+          image: telegraf:1.40.4
+          args: ["--config", "/etc/openobserve-gnmi/telegraf.conf"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            # The whole secret, so CA files the config names are found next to it.
+            - name: config
+              mountPath: /etc/openobserve-gnmi
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: openobserve-gnmi

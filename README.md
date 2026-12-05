@@ -77,6 +77,17 @@ metrics, Docker and Kubernetes steps, mixed credentials and troubleshooting.
 curl -O https://raw.githubusercontent.com/openobserve/agents/main/snmp/install.sh && chmod +x install.sh && sudo ./install.sh {URL} {authorization_token} --devices 10.0.0.1,10.0.0.2 --community public
 ```
 
+## gNMI
+
+Subscribes to gNMI streaming telemetry on network devices (the collector dials in) and
+sends interface traffic, error, discard and status metrics to OpenObserve. Runs as a
+Linux service, in Docker or in Kubernetes. See [gnmi/README.md](gnmi/README.md) for the
+metrics, TLS options, Docker and Kubernetes steps, mixed credentials and troubleshooting.
+
+```bash
+curl -O https://raw.githubusercontent.com/openobserve/agents/main/gnmi/install.sh && chmod +x install.sh && sudo ./install.sh {URL} {authorization_token} --devices 10.0.0.1:6030,10.0.0.2:57400 --username monitor --password 'secret'
+```
+
 ## Mac OS X
 
 Collects host metrics, log files from the standard macOS locations, and the macOS
