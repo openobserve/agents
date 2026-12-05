@@ -35,6 +35,9 @@ dnf or yum) if it isn't installed, writes `/etc/openobserve-redfish/telegraf.con
 runs it as the `openobserve-redfish` service. It never touches `/etc/telegraf/`; when it
 installs the package itself, it disables the package's own `telegraf` service.
 
+Before it changes a running collector, the installer (Linux or `--docker`) sends one empty
+request to the OpenObserve metrics endpoint and stops if the URL or key is rejected.
+
 ```bash
 curl -O https://raw.githubusercontent.com/openobserve/agents/main/redfish/install.sh && chmod +x install.sh && sudo ./install.sh {URL} {authorization_token} \
   --devices 10.0.0.11,10.0.0.12 --username monitor --password 'change-me' --system-id 1 --insecure-skip-verify
@@ -234,7 +237,7 @@ directory each time. It pulls `telegraf:1.40.4`, checks every BMC once with a
 throwaway container, then stops the running collector and starts the new one. If the
 new container does not start or stops within 10 seconds, the installer prints its log,
 restores the previous `redfish-telegraf.conf` and starts the previous container again. Re-running
-with an unchanged config leaves the container alone. Invalid options, a failed pull or
+with an unchanged config leaves the container alone. Invalid options, a rejected URL or key, a failed pull or
 no answering BMC leave the running container and `redfish-telegraf.conf` as they were.
 
 ## Kubernetes
@@ -307,6 +310,8 @@ Docker:
 
 ```bash
 docker pull telegraf:1.40.4 \
+  && docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/redfish-telegraf.conf:/etc/telegraf/telegraf.conf:ro" \
+    telegraf:1.40.4 telegraf --config /etc/telegraf/telegraf.conf --test >/dev/null \
   && (docker rm -f openobserve-redfish >/dev/null 2>&1 || true) \
   && docker run -d --name openobserve-redfish --restart unless-stopped --user "$(id -u):$(id -g)" \
     -v "$PWD/redfish-telegraf.conf:/etc/telegraf/telegraf.conf:ro" telegraf:1.40.4

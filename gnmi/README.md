@@ -38,6 +38,9 @@ dnf or yum) if it isn't installed, writes `/etc/openobserve-gnmi/telegraf.conf` 
 runs it as the `openobserve-gnmi` service. It never touches `/etc/telegraf/`; when it
 installs the package itself, it disables the package's own `telegraf` service.
 
+Before it changes a running collector, the installer (Linux or `--docker`) sends one empty
+request to the OpenObserve metrics endpoint and stops if the URL or key is rejected.
+
 ```bash
 curl -O https://raw.githubusercontent.com/openobserve/agents/main/gnmi/install.sh && chmod +x install.sh && sudo ./install.sh {URL} {authorization_token} --devices 10.0.0.1:6030,10.0.0.2:57400 --username monitor --password 'secret'
 ```
@@ -218,7 +221,7 @@ once with a throwaway container, then stops the running collector and starts the
 one. If the new container does not start or stops within 10 seconds, the installer
 prints its log, restores the previous `gnmi-telegraf.conf` and starts the previous container
 again. Re-running with an unchanged config leaves the container alone. Invalid options,
-a failed pull or no answering device leave the running container and `gnmi-telegraf.conf` as
+a rejected URL or key, a failed pull or no answering device leave the running container and `gnmi-telegraf.conf` as
 they were.
 
 ## Kubernetes
@@ -261,7 +264,7 @@ Replace `your_org` and `{authorization_token}`.
   tls_enable = true
   ## Certificates are checked against the system trust store. For a private CA, set tls_ca
   ## to its PEM file; for a self-signed certificate, set insecure_skip_verify instead.
-  # tls_ca = "/etc/telegraf/gnmi-ca.pem"
+  # tls_ca = "/etc/openobserve-gnmi/ca.pem"
   # insecure_skip_verify = true
   encoding = "proto"
   redial = "10s"
@@ -357,22 +360,25 @@ Replace `your_org` and `{authorization_token}`.
 The file holds credentials, so keep it readable only by Telegraf. Save it as
 `gnmi-telegraf.conf` and run it with one of the following.
 
-Docker (add a `-v` option for a `tls_ca` file, mounted at the path the config names):
+Docker (for a `tls_ca` file, add a `-v` option to both `docker run` commands that mounts it at
+the path the config names):
 
 ```bash
 docker pull telegraf:1.40.4 \
+  && docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/gnmi-telegraf.conf:/etc/telegraf/telegraf.conf:ro" \
+    telegraf:1.40.4 telegraf --config /etc/telegraf/telegraf.conf --test >/dev/null \
   && (docker rm -f openobserve-gnmi >/dev/null 2>&1 || true) \
   && docker run -d --name openobserve-gnmi --restart unless-stopped --user "$(id -u):$(id -g)" \
     -v "$PWD/gnmi-telegraf.conf:/etc/telegraf/telegraf.conf:ro" telegraf:1.40.4
 ```
 
-Kubernetes (for a `tls_ca` file, add `--from-file=ca.pem` to the secret command and set
-`tls_ca = "/etc/openobserve-gnmi/ca.pem"`):
+Kubernetes (for a `tls_ca` file, save it as `ca.pem` next to `gnmi-telegraf.conf`; the
+command adds it to the Secret, which the manifest mounts at `/etc/openobserve-gnmi`):
 
 ```bash
 kubectl create namespace openobserve-gnmi --dry-run=client -o yaml | kubectl apply -f - \
   && kubectl -n openobserve-gnmi create secret generic openobserve-gnmi --from-file=telegraf.conf=gnmi-telegraf.conf \
-    --dry-run=client -o yaml | kubectl apply --server-side -f - \
+    $([ -f ca.pem ] && echo --from-file=ca.pem) --dry-run=client -o yaml | kubectl apply --server-side -f - \
   && kubectl apply -f https://raw.githubusercontent.com/openobserve/agents/main/gnmi/kubernetes.yaml \
   && kubectl -n openobserve-gnmi rollout restart deploy/openobserve-gnmi
 ```

@@ -554,6 +554,21 @@ check_devices() {
     fi
 }
 
+# telegraf --test never runs outputs, so a wrong URL or key would otherwise pass and replace
+# a working collector. An empty body gets 400 when the key is accepted.
+check_output() {
+    local code
+    command -v curl >/dev/null || die "curl is needed to check $METRICS_URL; $1"
+    echo "Checking $METRICS_URL"
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -X POST \
+        -H "Authorization: Basic $AUTH_KEY" --data-binary '' "$METRICS_URL") ||
+        die "Could not connect to $METRICS_URL, so $1"
+    case "$code" in
+        401|403) die "OpenObserve rejected the Authorization_Key (HTTP $code), so $1" ;;
+        404) die "HTTP 404 from $METRICS_URL: check the URL and organization, so $1" ;;
+    esac
+}
+
 report_started() {
     echo "$1 started, subscribed to $((DEVICE_COUNT - FAILED_COUNT)) of $DEVICE_COUNT device(s), sampling every $INTERVAL."
     echo "To confirm, look for the gnmi_interface_oper_status metric in OpenObserve within a minute or two."
@@ -624,10 +639,18 @@ if $DOCKER; then
         exit 0
     fi
 
+    check_output "the $DOCKER_NAME container was not started or changed"
     check_devices "the $DOCKER_NAME container was not started or changed" \
         docker run --rm --user "$(id -u):$(id -g)" -v "$NEW_CONF:/etc/telegraf/telegraf.conf:ro" \
         ${CA_MOUNT[@]+"${CA_MOUNT[@]}"} "$DOCKER_IMAGE" telegraf --test --test-wait "$TEST_WAIT" --input-filter gnmi
 
+    # Backed up while the old collector still runs, so nothing after the stop is outside the rollback.
+    HAD_CONF=false
+    if [ -f "$DOCKER_CONF" ]; then
+        { rm -f "$PREV_CONF" && cp -p "$DOCKER_CONF" "$PREV_CONF"; } ||
+            die "Could not back up $DOCKER_CONF to $PREV_CONF; nothing was changed"
+        HAD_CONF=true
+    fi
     HAD_CONTAINER=false
     if docker inspect "$DOCKER_NAME" >/dev/null 2>&1; then
         docker stop "$DOCKER_NAME" >/dev/null || die "Could not stop $DOCKER_NAME; nothing was changed"
@@ -636,11 +659,6 @@ if $DOCKER; then
             die "Could not rename $DOCKER_NAME; it was started again unchanged"
         fi
         HAD_CONTAINER=true
-    fi
-    HAD_CONF=false
-    if [ -f "$DOCKER_CONF" ]; then
-        mv -f "$DOCKER_CONF" "$PREV_CONF"
-        HAD_CONF=true
     fi
     mv -f "$NEW_CONF" "$DOCKER_CONF" || docker_failed "Could not write $DOCKER_CONF."
 
@@ -777,6 +795,7 @@ if [ -f "$CONF_FILE" ] && cmp -s "$NEW_CONF" "$CONF_FILE" &&
     exit 0
 fi
 
+check_output "the openobserve-gnmi service was not started or changed"
 check_devices "the openobserve-gnmi service was not started or changed" \
     "$TELEGRAF_BIN" --config "$NEW_CONF" --test --test-wait "$TEST_WAIT" --input-filter gnmi
 

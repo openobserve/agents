@@ -10,6 +10,9 @@ metadata:
 spec:
   # One replica: more would poll every BMC twice.
   replicas: 1
+  # Recreate, so an update never runs two collectors that poll every BMC twice.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: openobserve-redfish
