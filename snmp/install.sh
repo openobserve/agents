@@ -437,7 +437,7 @@ toml_quote() {
 # Prints one [[inputs.snmp]] block for profile $1, if it has devices.
 write_input() {
     local i=$1 agents
-    agents=$(printf '%s\n' "$DEVICE_LINES" | awk -v p="${P_NAME[$i]}" '$2 == p { printf "    \"%s\",\n", $1 }')
+    agents=$(printf '%s\n' "$DEVICE_LINES" | awk -v p="${P_NAME[$i]}" '$2 "" == p "" { printf "    \"%s\",\n", $1 }')
     [ -n "$agents" ] || return 0
     cat <<EOF
 
