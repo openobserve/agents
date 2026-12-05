@@ -48,7 +48,7 @@ curl -O https://raw.githubusercontent.com/openobserve/agents/main/redfish/instal
 | `--insecure-skip-verify` | verify | don't verify the BMC's TLS certificate (see [TLS](#tls)) |
 | `--devices-file PATH` | | devices and logins from a file, instead of the four options above (see [Many devices](#many-devices)) |
 | `--interval DUR` | `60s` | poll interval |
-| `--docker` | | run as the `openobserve-redfish` Docker container with `./telegraf.conf`; no root needed (see [Docker](#docker)) |
+| `--docker` | | run as the `openobserve-redfish` Docker container with `./redfish-telegraf.conf`; no root needed (see [Docker](#docker)) |
 | `--config-only` | | print `telegraf.conf` and exit; no root needed, runs on macOS too |
 
 While the installer runs, its command line, including the token and the BMC password, is
@@ -197,14 +197,14 @@ EOF
   ) && echo "Created redfish-devices.conf. Add your BMCs and logins, then run this command again."
 else
   curl -O https://raw.githubusercontent.com/openobserve/agents/main/redfish/install.sh \
-    && (umask 077 && rm -f telegraf.conf.new && bash install.sh {URL} {authorization_token} --config-only --devices-file redfish-devices.conf > telegraf.conf.new) \
-    && mv telegraf.conf.new telegraf.conf \
+    && (umask 077 && rm -f redfish-telegraf.conf.new && bash install.sh {URL} {authorization_token} --config-only --devices-file redfish-devices.conf > redfish-telegraf.conf.new) \
+    && mv redfish-telegraf.conf.new redfish-telegraf.conf \
     && kubectl create namespace openobserve-redfish --dry-run=client -o yaml | kubectl apply -f - \
-    && kubectl -n openobserve-redfish create secret generic openobserve-redfish --from-file=telegraf.conf \
+    && kubectl -n openobserve-redfish create secret generic openobserve-redfish --from-file=telegraf.conf=redfish-telegraf.conf \
       --dry-run=client -o yaml | kubectl apply --server-side -f - \
     && kubectl apply -f https://raw.githubusercontent.com/openobserve/agents/main/redfish/kubernetes.yaml \
     && kubectl -n openobserve-redfish rollout restart deploy/openobserve-redfish \
-    && rm telegraf.conf
+    && rm redfish-telegraf.conf
 fi
 ```
 
@@ -228,33 +228,33 @@ curl -O https://raw.githubusercontent.com/openobserve/agents/main/redfish/instal
   --devices 10.0.0.11,10.0.0.12 --username monitor --password 'change-me' --system-id 1 --insecure-skip-verify
 ```
 
-The config is written to `telegraf.conf` in the current directory, readable only by
+The config is written to `redfish-telegraf.conf` in the current directory, readable only by
 you, and the container runs as your user to read it; run the installer from the same
 directory each time. It pulls `telegraf:1.40.4`, checks every BMC once with a
 throwaway container, then stops the running collector and starts the new one. If the
 new container does not start or stops within 10 seconds, the installer prints its log,
-restores the previous `telegraf.conf` and starts the previous container again. Re-running
+restores the previous `redfish-telegraf.conf` and starts the previous container again. Re-running
 with an unchanged config leaves the container alone. Invalid options, a failed pull or
-no answering BMC leave the running container and `telegraf.conf` as they were.
+no answering BMC leave the running container and `redfish-telegraf.conf` as they were.
 
 ## Kubernetes
 
 ```bash
 curl -O https://raw.githubusercontent.com/openobserve/agents/main/redfish/install.sh \
-  && (umask 077 && rm -f telegraf.conf.new && bash install.sh {URL} {authorization_token} --config-only \
-    --devices 10.0.0.11,10.0.0.12 --username monitor --password 'change-me' --system-id 1 --insecure-skip-verify > telegraf.conf.new) \
-  && mv telegraf.conf.new telegraf.conf \
+  && (umask 077 && rm -f redfish-telegraf.conf.new && bash install.sh {URL} {authorization_token} --config-only \
+    --devices 10.0.0.11,10.0.0.12 --username monitor --password 'change-me' --system-id 1 --insecure-skip-verify > redfish-telegraf.conf.new) \
+  && mv redfish-telegraf.conf.new redfish-telegraf.conf \
   && kubectl create namespace openobserve-redfish --dry-run=client -o yaml | kubectl apply -f - \
-  && kubectl -n openobserve-redfish create secret generic openobserve-redfish --from-file=telegraf.conf \
+  && kubectl -n openobserve-redfish create secret generic openobserve-redfish --from-file=telegraf.conf=redfish-telegraf.conf \
     --dry-run=client -o yaml | kubectl apply --server-side -f - \
   && kubectl apply -f https://raw.githubusercontent.com/openobserve/agents/main/redfish/kubernetes.yaml \
   && kubectl -n openobserve-redfish rollout restart deploy/openobserve-redfish \
-  && rm telegraf.conf
+  && rm redfish-telegraf.conf
 ```
 
 [kubernetes.yaml](kubernetes.yaml) runs one Telegraf replica; the cluster needs to reach
 the BMCs over HTTPS. The config lives only in the `openobserve-redfish` Secret; the local
-`telegraf.conf` is deleted once the Secret is created. To change BMCs, run it again with the
+`redfish-telegraf.conf` is deleted once the Secret is created. To change BMCs, run it again with the
 new options.
 
 ## Manual config
@@ -301,7 +301,7 @@ One `[[inputs.redfish]]` block per BMC. Replace `your_org` and `{authorization_t
 
 The file holds credentials, so keep it readable only by Telegraf. To verify certificates,
 replace `insecure_skip_verify = true` with `tls_ca = "/path/to/ca.pem"` (mount the file into the
-container or pod when running there). Save it as `telegraf.conf` and run it with one of the following.
+container or pod when running there). Save it as `redfish-telegraf.conf` and run it with one of the following.
 
 Docker:
 
@@ -309,14 +309,14 @@ Docker:
 docker pull telegraf:1.40.4 \
   && (docker rm -f openobserve-redfish >/dev/null 2>&1 || true) \
   && docker run -d --name openobserve-redfish --restart unless-stopped --user "$(id -u):$(id -g)" \
-    -v "$PWD/telegraf.conf:/etc/telegraf/telegraf.conf:ro" telegraf:1.40.4
+    -v "$PWD/redfish-telegraf.conf:/etc/telegraf/telegraf.conf:ro" telegraf:1.40.4
 ```
 
 Kubernetes:
 
 ```bash
 kubectl create namespace openobserve-redfish --dry-run=client -o yaml | kubectl apply -f - \
-  && kubectl -n openobserve-redfish create secret generic openobserve-redfish --from-file=telegraf.conf \
+  && kubectl -n openobserve-redfish create secret generic openobserve-redfish --from-file=telegraf.conf=redfish-telegraf.conf \
     --dry-run=client -o yaml | kubectl apply --server-side -f - \
   && kubectl apply -f https://raw.githubusercontent.com/openobserve/agents/main/redfish/kubernetes.yaml \
   && kubectl -n openobserve-redfish rollout restart deploy/openobserve-redfish
@@ -326,7 +326,7 @@ Linux, with the Telegraf package's own service, no script needed:
 
 ```bash
 # Install Telegraf first: https://docs.influxdata.com/telegraf/v1/install/
-sudo install -m 640 -g telegraf telegraf.conf /etc/telegraf/telegraf.conf
+sudo install -m 640 -g telegraf redfish-telegraf.conf /etc/telegraf/telegraf.conf
 sudo systemctl restart telegraf
 sudo systemctl status telegraf
 ```
@@ -344,7 +344,7 @@ curl -O https://raw.githubusercontent.com/openobserve/agents/main/redfish/uninst
 Removes the `openobserve-redfish` service and `/etc/openobserve-redfish`. Telegraf, the
 InfluxData package repository and the `telegraf` user stay in place; remove them with
 your package manager if nothing else uses them. For Docker,
-`docker rm -f openobserve-redfish`, then delete `telegraf.conf`; for Kubernetes, `kubectl delete namespace openobserve-redfish`.
+`docker rm -f openobserve-redfish`, then delete `redfish-telegraf.conf`; for Kubernetes, `kubectl delete namespace openobserve-redfish`.
 
 ## Troubleshooting
 

@@ -56,7 +56,7 @@ sudo ./install.sh {URL} {authorization_token} --devices 10.0.0.1 --snmp-version 
 | `--v3-priv-protocol` | `AES` | `AES`, `AES256`, `DES` |
 | `--no-traps` | | don't listen for traps |
 | `--interval DUR` | `60s` | poll interval |
-| `--docker` | | run as the `openobserve-snmp` Docker container with `./telegraf.conf`; no root needed (see [Docker](#docker)) |
+| `--docker` | | run as the `openobserve-snmp` Docker container with `./snmp-telegraf.conf`; no root needed (see [Docker](#docker)) |
 | `--config-only` | | print `telegraf.conf` and exit; no root needed, runs on macOS too |
 
 While the installer runs, its command line, including the token and v3 passwords, is
@@ -174,14 +174,14 @@ EOF
   ) && echo "Created snmp-devices.conf. Add your devices and credentials, then run this command again."
 else
   curl -O https://raw.githubusercontent.com/openobserve/agents/main/snmp/install.sh \
-    && (umask 077 && rm -f telegraf.conf.new && bash install.sh {URL} {authorization_token} --config-only --devices-file snmp-devices.conf > telegraf.conf.new) \
-    && mv telegraf.conf.new telegraf.conf \
+    && (umask 077 && rm -f snmp-telegraf.conf.new && bash install.sh {URL} {authorization_token} --config-only --devices-file snmp-devices.conf > snmp-telegraf.conf.new) \
+    && mv snmp-telegraf.conf.new snmp-telegraf.conf \
     && kubectl create namespace openobserve-snmp --dry-run=client -o yaml | kubectl apply -f - \
-    && kubectl -n openobserve-snmp create secret generic openobserve-snmp --from-file=telegraf.conf \
+    && kubectl -n openobserve-snmp create secret generic openobserve-snmp --from-file=telegraf.conf=snmp-telegraf.conf \
       --dry-run=client -o yaml | kubectl apply --server-side -f - \
     && kubectl apply -f https://raw.githubusercontent.com/openobserve/agents/main/snmp/kubernetes.yaml \
     && kubectl -n openobserve-snmp rollout restart deploy/openobserve-snmp \
-    && rm telegraf.conf
+    && rm snmp-telegraf.conf
 fi
 ```
 
@@ -224,32 +224,32 @@ Linux and macOS. It takes the same options as on Linux:
 curl -O https://raw.githubusercontent.com/openobserve/agents/main/snmp/install.sh && chmod +x install.sh && ./install.sh {URL} {authorization_token} --docker --devices 10.0.0.1,10.0.0.2 --community public
 ```
 
-The config is written to `telegraf.conf` in the current directory, readable only by
+The config is written to `snmp-telegraf.conf` in the current directory, readable only by
 you, and the container runs as your user to read it; run the installer from the same
 directory each time. It pulls `telegraf:1.40.4`, checks every device once with a
 throwaway container, then stops the running collector and starts the new one. If the
 new container does not start or stops within 10 seconds, the installer prints its log,
-restores the previous `telegraf.conf` and starts the previous container again. Re-running
+restores the previous `snmp-telegraf.conf` and starts the previous container again. Re-running
 with an unchanged config leaves the container alone. Invalid options, a failed pull or
-no answering device leave the running container and `telegraf.conf` as they were.
+no answering device leave the running container and `snmp-telegraf.conf` as they were.
 
 ## Kubernetes
 
 ```bash
 curl -O https://raw.githubusercontent.com/openobserve/agents/main/snmp/install.sh \
-  && (umask 077 && rm -f telegraf.conf.new && bash install.sh {URL} {authorization_token} --config-only --devices 10.0.0.1,10.0.0.2 --community public > telegraf.conf.new) \
-  && mv telegraf.conf.new telegraf.conf \
+  && (umask 077 && rm -f snmp-telegraf.conf.new && bash install.sh {URL} {authorization_token} --config-only --devices 10.0.0.1,10.0.0.2 --community public > snmp-telegraf.conf.new) \
+  && mv snmp-telegraf.conf.new snmp-telegraf.conf \
   && kubectl create namespace openobserve-snmp --dry-run=client -o yaml | kubectl apply -f - \
-  && kubectl -n openobserve-snmp create secret generic openobserve-snmp --from-file=telegraf.conf \
+  && kubectl -n openobserve-snmp create secret generic openobserve-snmp --from-file=telegraf.conf=snmp-telegraf.conf \
     --dry-run=client -o yaml | kubectl apply --server-side -f - \
   && kubectl apply -f https://raw.githubusercontent.com/openobserve/agents/main/snmp/kubernetes.yaml \
   && kubectl -n openobserve-snmp rollout restart deploy/openobserve-snmp \
-  && rm telegraf.conf
+  && rm snmp-telegraf.conf
 ```
 
 [kubernetes.yaml](kubernetes.yaml) runs one Telegraf replica and a `snmp-traps`
 LoadBalancer Service on UDP 162. Point device traps at the Service's external IP.
-The config lives only in the `openobserve-snmp` Secret; the local `telegraf.conf` is
+The config lives only in the `openobserve-snmp` Secret; the local `snmp-telegraf.conf` is
 deleted once the Secret is created. To change devices, run it again with the new options.
 The `snmp-traps` Service is created even with `--no-traps`; delete it if you don't want
 it. The pod starts as root (the image's entrypoint grants the trap-port capability and then
@@ -415,7 +415,7 @@ Replace `your_org` and `{authorization_token}`.
 ```
 
 The file holds credentials, so keep it readable only by Telegraf. Save it as
-`telegraf.conf` and run it with one of the following.
+`snmp-telegraf.conf` and run it with one of the following.
 
 Docker:
 
@@ -423,14 +423,14 @@ Docker:
 docker pull telegraf:1.40.4 \
   && (docker rm -f openobserve-snmp >/dev/null 2>&1 || true) \
   && docker run -d --name openobserve-snmp --restart unless-stopped --user "$(id -u):$(id -g)" \
-    -p 162:162/udp -v "$PWD/telegraf.conf:/etc/telegraf/telegraf.conf:ro" telegraf:1.40.4
+    -p 162:162/udp -v "$PWD/snmp-telegraf.conf:/etc/telegraf/telegraf.conf:ro" telegraf:1.40.4
 ```
 
 Kubernetes:
 
 ```bash
 kubectl create namespace openobserve-snmp --dry-run=client -o yaml | kubectl apply -f - \
-  && kubectl -n openobserve-snmp create secret generic openobserve-snmp --from-file=telegraf.conf \
+  && kubectl -n openobserve-snmp create secret generic openobserve-snmp --from-file=telegraf.conf=snmp-telegraf.conf \
     --dry-run=client -o yaml | kubectl apply --server-side -f - \
   && kubectl apply -f https://raw.githubusercontent.com/openobserve/agents/main/snmp/kubernetes.yaml \
   && kubectl -n openobserve-snmp rollout restart deploy/openobserve-snmp
@@ -440,7 +440,7 @@ Linux, with the Telegraf package's own service, no script needed:
 
 ```bash
 # Install Telegraf first: https://docs.influxdata.com/telegraf/v1/install/
-sudo install -m 640 -g telegraf telegraf.conf /etc/telegraf/telegraf.conf
+sudo install -m 640 -g telegraf snmp-telegraf.conf /etc/telegraf/telegraf.conf
 
 # Port 162 is privileged; let the telegraf user bind it for traps
 sudo mkdir -p /etc/systemd/system/telegraf.service.d
@@ -464,7 +464,7 @@ curl -O https://raw.githubusercontent.com/openobserve/agents/main/snmp/uninstall
 Removes the `openobserve-snmp` service and `/etc/openobserve-snmp`. Telegraf, the
 InfluxData package repository and the `telegraf` user stay in place; remove them with
 your package manager if nothing else uses them. For Docker,
-`docker rm -f openobserve-snmp`, then delete `telegraf.conf`; for Kubernetes, `kubectl delete namespace openobserve-snmp`.
+`docker rm -f openobserve-snmp`, then delete `snmp-telegraf.conf`; for Kubernetes, `kubectl delete namespace openobserve-snmp`.
 
 ## Troubleshooting
 

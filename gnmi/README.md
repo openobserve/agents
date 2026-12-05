@@ -355,7 +355,7 @@ Replace `your_org` and `{authorization_token}`.
 ```
 
 The file holds credentials, so keep it readable only by Telegraf. Save it as
-`telegraf.conf` and run it with one of the following.
+`gnmi-telegraf.conf` and run it with one of the following.
 
 Docker (add a `-v` option for a `tls_ca` file, mounted at the path the config names):
 
@@ -363,7 +363,7 @@ Docker (add a `-v` option for a `tls_ca` file, mounted at the path the config na
 docker pull telegraf:1.40.4 \
   && (docker rm -f openobserve-gnmi >/dev/null 2>&1 || true) \
   && docker run -d --name openobserve-gnmi --restart unless-stopped --user "$(id -u):$(id -g)" \
-    -v "$PWD/telegraf.conf:/etc/telegraf/telegraf.conf:ro" telegraf:1.40.4
+    -v "$PWD/gnmi-telegraf.conf:/etc/telegraf/telegraf.conf:ro" telegraf:1.40.4
 ```
 
 Kubernetes (for a `tls_ca` file, add `--from-file=ca.pem` to the secret command and set
@@ -371,7 +371,7 @@ Kubernetes (for a `tls_ca` file, add `--from-file=ca.pem` to the secret command 
 
 ```bash
 kubectl create namespace openobserve-gnmi --dry-run=client -o yaml | kubectl apply -f - \
-  && kubectl -n openobserve-gnmi create secret generic openobserve-gnmi --from-file=telegraf.conf \
+  && kubectl -n openobserve-gnmi create secret generic openobserve-gnmi --from-file=telegraf.conf=gnmi-telegraf.conf \
     --dry-run=client -o yaml | kubectl apply --server-side -f - \
   && kubectl apply -f https://raw.githubusercontent.com/openobserve/agents/main/gnmi/kubernetes.yaml \
   && kubectl -n openobserve-gnmi rollout restart deploy/openobserve-gnmi
@@ -381,7 +381,7 @@ Linux, with the Telegraf package's own service, no script needed:
 
 ```bash
 # Install Telegraf first: https://docs.influxdata.com/telegraf/v1/install/
-sudo install -m 640 -g telegraf telegraf.conf /etc/telegraf/telegraf.conf
+sudo install -m 640 -g telegraf gnmi-telegraf.conf /etc/telegraf/telegraf.conf
 sudo systemctl restart telegraf
 sudo systemctl status telegraf
 ```

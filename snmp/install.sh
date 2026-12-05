@@ -34,7 +34,7 @@ Usage: $0 <URL> <Authorization_Key> (--devices LIST | --devices-file PATH) [opti
   --no-traps            do not receive SNMP traps (default: receive on UDP 162)
   --interval DUR        poll interval (default: 60s)
   --docker              run the collector as the openobserve-snmp Docker container, with its
-                        config in ./telegraf.conf; no root needed
+                        config in ./snmp-telegraf.conf; no root needed
   --config-only         print the Telegraf config to stdout and exit, without installing
 EOF
     exit 1
@@ -652,7 +652,7 @@ if $DOCKER; then
     echo "Pulling $DOCKER_IMAGE"
     docker pull -q "$DOCKER_IMAGE" >/dev/null || die "Could not pull $DOCKER_IMAGE; nothing was changed"
 
-    DOCKER_CONF=$PWD/telegraf.conf
+    DOCKER_CONF=$PWD/snmp-telegraf.conf
     NEW_CONF=$DOCKER_CONF.new
     PREV_CONF=$DOCKER_CONF.previous
     # rm first so an existing file or symlink at that name is never written through.
