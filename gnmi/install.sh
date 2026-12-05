@@ -338,7 +338,7 @@ else
     P_CA=("$TLS_CA")
     P_CA_NAME=("$CA_NAME")
     P_SKIP=("$SKIP_VERIFY")
-    IFS=, read -r -a DEVICE_LIST <<<"${DEVICES//$'\n'/ },"
+    IFS=, read -r -a DEVICE_LIST <<<"${DEVICES//$'\n'/,},"
     for dev in "${DEVICE_LIST[@]}"; do
         dev=$(printf '%s' "$dev" | tr -d '[:blank:]')
         [ -z "$dev" ] && continue

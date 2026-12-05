@@ -406,7 +406,7 @@ else
     else
         check_value --community "${P_COMMUNITY[0]}"
     fi
-    IFS=, read -r -a DEVICE_LIST <<<"${DEVICES//$'\n'/ },"
+    IFS=, read -r -a DEVICE_LIST <<<"${DEVICES//$'\n'/,},"
     for dev in "${DEVICE_LIST[@]}"; do
         dev=$(printf '%s' "$dev" | tr -d '[:blank:]')
         [ -z "$dev" ] && continue
