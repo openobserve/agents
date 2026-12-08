@@ -110,6 +110,30 @@ the ESXi syslog setup, Docker and Kubernetes steps and troubleshooting.
 curl -O https://raw.githubusercontent.com/openobserve/agents/main/vmware/install.sh && chmod +x install.sh && sudo ./install.sh {URL} {authorization_token} --vcenter https://vcenter.example.com --username readonly@vsphere.local
 ```
 
+## Ansible
+
+Sends a trace of each Ansible playbook run to OpenObserve, with the
+`community.general.opentelemetry` callback plugin. Run it on the machine that runs
+`ansible-playbook`, from the directory you run playbooks from; no root needed. See
+[ansible/README.md](ansible/README.md) for what it changes, CI use and troubleshooting.
+
+```bash
+curl -O https://raw.githubusercontent.com/openobserve/agents/main/ansible/install.sh && chmod +x install.sh && ./install.sh {URL} {authorization_token}
+```
+
+To undo it, see the Uninstall section of [ansible/README.md](ansible/README.md#uninstall).
+
+## Terraform
+
+Installs `o2-terraform`, a wrapper that runs Terraform and sends its plan and apply events,
+also when the run fails, to the `terraform` logs stream in OpenObserve. Works on a workstation
+or a CI runner, on Linux and macOS, without root. See [terraform/README.md](terraform/README.md)
+for the credentials, CI use and troubleshooting.
+
+```bash
+curl -O https://raw.githubusercontent.com/openobserve/agents/main/terraform/install.sh && chmod +x install.sh && ./install.sh {URL} {authorization_token}
+```
+
 ## Mac OS X
 
 Collects host metrics, log files from the standard macOS locations, and the macOS
