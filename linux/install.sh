@@ -343,6 +343,9 @@ receivers:
             attributes: [cpu, state]
           system.cpu.utilization:
             enabled: true
+          # capacity: the core count that cpu usage is measured against.
+          system.cpu.logical.count:
+            enabled: true
       disk:
       filesystem:
         metrics:
