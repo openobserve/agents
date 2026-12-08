@@ -1,0 +1,60 @@
+# Runs the collector config made by `install.sh --config-only`, stored as the
+# openobserve-vmware Secret (key config.yaml) in the openobserve-vmware namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openobserve-vmware
+  namespace: openobserve-vmware
+  labels:
+    app: openobserve-vmware
+spec:
+  # One replica: more would collect every metric twice.
+  replicas: 1
+  # Recreate, so an update never runs two collectors that collect every metric twice.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: openobserve-vmware
+  template:
+    metadata:
+      labels:
+        app: openobserve-vmware
+    spec:
+      containers:
+        - name: otelcol
+          image: otel/opentelemetry-collector-contrib:0.166.0
+          args: ["--config=/etc/openobserve-vmware/config.yaml"]
+          ports:
+            - name: syslog
+              containerPort: 1514
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/openobserve-vmware
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: openobserve-vmware
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vmware-syslog
+  namespace: openobserve-vmware
+spec:
+  type: LoadBalancer
+  selector:
+    app: openobserve-vmware
+  ports:
+    - name: syslog
+      port: 1514
+      targetPort: syslog
+      protocol: TCP
