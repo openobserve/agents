@@ -99,6 +99,17 @@ Docker and Kubernetes steps, mixed logins and troubleshooting.
 curl -O https://raw.githubusercontent.com/openobserve/agents/main/redfish/install.sh && chmod +x install.sh && sudo ./install.sh {URL} {authorization_token} --devices 10.0.0.11,10.0.0.12 --username monitor --password 'change-me' --system-id 1 --insecure-skip-verify
 ```
 
+## VMware vSphere
+
+Collects metrics from a vCenter Server or ESXi host, and ESXi syslog, with the
+OpenTelemetry Collector and sends them to OpenObserve. Runs as a Linux service, in Docker or
+in Kubernetes. See [vmware/README.md](vmware/README.md) for the metrics, the vCenter user, TLS,
+the ESXi syslog setup, Docker and Kubernetes steps and troubleshooting.
+
+```bash
+curl -O https://raw.githubusercontent.com/openobserve/agents/main/vmware/install.sh && chmod +x install.sh && sudo ./install.sh {URL} {authorization_token} --vcenter https://vcenter.example.com --username readonly@vsphere.local
+```
+
 ## Mac OS X
 
 Collects host metrics, log files from the standard macOS locations, and the macOS
