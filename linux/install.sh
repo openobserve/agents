@@ -187,24 +187,16 @@ esac
 # Construct the download URL
 DOWNLOAD_URL="https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v${OTEL_VERSION}/otelcol-contrib_${OTEL_VERSION}_${OS}_${ARCH}.tar.gz"
 
-# Download and install the binary inside a temp workdir that is always cleaned up,
-# with a hard failure on any download or extraction error.
-WORKDIR=$(mktemp -d)
-trap 'rm -rf "$WORKDIR" /usr/local/bin/otelcol-contrib.new' EXIT
+# Stage on the destination filesystem: /tmp may be a small RAM-backed mount.
+# Streaming also avoids holding both the archive and the collector on disk.
+WORKDIR=$(mktemp -d /usr/local/bin/.openobserve-agent.XXXXXXXX)
+trap 'rm -rf "$WORKDIR"' EXIT
 
 echo "Downloading $DOWNLOAD_URL"
-if ! curl -fL "$DOWNLOAD_URL" -o "$WORKDIR/otelcol-contrib.tar.gz"; then
-    echo "ERROR: Failed to download otel-collector from $DOWNLOAD_URL" >&2
+if ! curl -fL "$DOWNLOAD_URL" | tar -xz -C "$WORKDIR"; then
+    echo "ERROR: Failed to download or extract otel-collector from $DOWNLOAD_URL" >&2
     exit 1
 fi
-
-# Sanity check: make sure we got a real archive, not an empty or error response.
-if [ ! -s "$WORKDIR/otelcol-contrib.tar.gz" ] || [ "$(stat -c%s "$WORKDIR/otelcol-contrib.tar.gz")" -lt 1024 ]; then
-    echo "ERROR: Downloaded archive is missing or too small. Aborting." >&2
-    exit 1
-fi
-
-tar -xzf "$WORKDIR/otelcol-contrib.tar.gz" -C "$WORKDIR"
 
 # The eBPF parts of the configuration; all empty without the eBPF flags.
 OBI_RECEIVER=""
@@ -417,23 +409,21 @@ service:
       exporters: [otlphttp/openobserve_journald]$TRACES_PIPELINE$METRICS_PIPELINE
 EOL
 
-# Staged next to the installed binary, since /tmp may be mounted noexec.
-install -m 0755 "$WORKDIR/otelcol-contrib" /usr/local/bin/otelcol-contrib.new
+chmod 0755 "$WORKDIR/otelcol-contrib"
 
 # Pre-flight: OBI checks the kernel version, BTF and capabilities when the
 # collector builds its pipelines, which validate also does. Run it with the new
 # binary before replacing anything, so a failure leaves an existing install working.
 if $EBPF; then
     echo "Checking that eBPF (OBI) can run on this host"
-    if ! /usr/local/bin/otelcol-contrib.new validate --config "$WORKDIR/otel-config.yaml"; then
-        rm -f /usr/local/bin/otelcol-contrib.new
+    if ! "$WORKDIR/otelcol-contrib" validate --config "$WORKDIR/otel-config.yaml"; then
         echo "ERROR: The new configuration was rejected (see the error above): eBPF can't run on this host, or a value is invalid." >&2
         echo "The installed collector, its config and the service were not changed. Re-run without the --trace-* and --network-flows flags to install without eBPF." >&2
         exit 1
     fi
 fi
 
-mv -f /usr/local/bin/otelcol-contrib.new /usr/local/bin/otelcol-contrib
+mv -f "$WORKDIR/otelcol-contrib" /usr/local/bin/otelcol-contrib
 # cp keeps the mode of an existing file
 cp "$WORKDIR/otel-config.yaml" /etc/otel-config.yaml
 
