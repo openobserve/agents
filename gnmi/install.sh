@@ -378,7 +378,7 @@ done
 
 SHARED_HOSTS=$(printf '%s\n' "$DEVICE_LINES" | awk '{ h = $1; sub(/:[0-9]+$/, "", h); n[tolower(h)]++ } END { for (h in n) if (n[h] > 1) print h }' | tr '\n' ' ')
 if [ -n "$SHARED_HOSTS" ]; then
-    echo "WARNING: more than one port on the same host ($SHARED_HOSTS); their metrics get the same source label and mix" >&2
+    echo "WARNING: more than one port on the same host ($SHARED_HOSTS); their metrics get the same source label and mix, host names and neighbors too" >&2
 fi
 
 # Distinct CA file names of all profiles, one per line.
@@ -419,12 +419,31 @@ toml_quote() {
 
 # ---- Telegraf config ----
 
-# Prints one [[inputs.gnmi]] block for profile $1, if it has devices.
+# Subscriptions as name:path, per [[inputs.gnmi]] block.
+SUBS_INTERFACE=""
+for leaf in counters/in-octets counters/out-octets counters/in-errors counters/out-errors \
+    counters/in-discards counters/out-discards oper-status admin-status; do
+    SUBS_INTERFACE="$SUBS_INTERFACE gnmi_interface:/interfaces/interface/state/$leaf"
+done
+SUBS_SYSTEM="gnmi_device:/system/state/hostname"
+# The whole neighbor container, so a device sends a neighbor's fields together and a new
+# neighbor never borrows the old one's; the join keeps only four of them.
+SUBS_LLDP="gnmi_device:/lldp/state/chassis-id gnmi_lldp_neighbor:/lldp/interfaces/interface/neighbors/neighbor/state"
+# Host name and neighbors rarely change: sample them at most once a minute, whatever --interval is.
+LABEL_INTERVAL=$INTERVAL
+case "$INTERVAL" in
+    *ms) LABEL_INTERVAL=60s ;;
+    *s) if [ "${INTERVAL%s}" -lt 60 ]; then LABEL_INTERVAL=60s; fi ;;
+esac
+
+# Prints the [[inputs.gnmi]] blocks for profile $1, if it has devices: interface metrics, the
+# host name, and LLDP.
 write_input() {
-    local i=$1 agents leaf
+    local i=$1 agents sub subs block iv
     agents=$(printf '%s\n' "$DEVICE_LINES" | awk -v p="${P_NAME[$i]}" '$2 "" == p "" { printf "    \"%s\",\n", $1 }')
     [ -n "$agents" ] || return 0
-    cat <<EOF
+    for block in interface system lldp; do
+        cat <<EOF
 
 [[inputs.gnmi]]
   addresses = [
@@ -434,27 +453,36 @@ $agents
   password = $(toml_quote "${P_PASS[$i]}")
   tls_enable = ${P_TLS[$i]}
 EOF
-    if [ -n "${P_CA_NAME[$i]}" ]; then
-        echo "  tls_ca = $(toml_quote "$CA_RUNTIME_DIR/${P_CA_NAME[$i]}")"
-    fi
-    if [ "${P_SKIP[$i]}" = true ]; then
-        echo "  insecure_skip_verify = true"
-    fi
-    cat <<EOF
-  encoding = "proto"
-  redial = "10s"
-EOF
-    for leaf in counters/in-octets counters/out-octets counters/in-errors counters/out-errors \
-        counters/in-discards counters/out-discards oper-status admin-status; do
-        cat <<EOF
+        if [ -n "${P_CA_NAME[$i]}" ]; then
+            echo "  tls_ca = $(toml_quote "$CA_RUNTIME_DIR/${P_CA_NAME[$i]}")"
+        fi
+        if [ "${P_SKIP[$i]}" = true ]; then
+            echo "  insecure_skip_verify = true"
+        fi
+        case "$block" in
+            interface)
+                subs=$SUBS_INTERFACE iv=$INTERVAL
+                printf '  encoding = "proto"\n  redial = "10s"\n'
+                ;;
+            *)
+                # Own Subscribe each: a device without the system or LLDP model keeps its other metrics.
+                # The alias keeps their errors out of the answered count; the slow redial limits repeats.
+                if [ "$block" = system ]; then subs=$SUBS_SYSTEM; else subs=$SUBS_LLDP; fi
+                iv=$LABEL_INTERVAL
+                printf '  alias = "%s"\n  encoding = "proto"\n  redial = "5m"\n' "$block"
+                ;;
+        esac
+        for sub in $subs; do
+            cat <<EOF
 
   [[inputs.gnmi.subscription]]
-    name = "gnmi_interface"
+    name = "${sub%%:*}"
     origin = "openconfig"
-    path = "/interfaces/interface/state/$leaf"
+    path = "${sub#*:}"
     subscription_mode = "sample"
-    sample_interval = "$INTERVAL"
+    sample_interval = "$iv"
 EOF
+        done
     done
 }
 
@@ -474,6 +502,37 @@ EOF
         write_input "$i"
     done
     cat <<EOF
+
+## Joins host name and LLDP neighbor onto each interface metric by device (source) and port (name).
+## A new neighbor id, chassis ID or port ID drops the port's old labels; other LLDP fields are ignored.
+[[processors.starlark]]
+  namepass = ["gnmi_interface", "gnmi_device", "gnmi_lldp_neighbor"]
+  source = '''
+def apply(metric):
+    src = metric.tags.get("source", "")
+    if metric.name == "gnmi_device":
+        state.setdefault(src, {}).update({k: str(v) for k, v in metric.fields.items()})
+        return None
+    if metric.name == "gnmi_lldp_neighbor":
+        port = src + "\\n" + metric.tags.get("name", "")
+        nid = metric.tags.get("id", "")
+        new = {"neighbor_" + k: str(v) for k, v in metric.fields.items()
+               if k in ("system_name", "port_id", "chassis_id", "port_description")}
+        nbr = state.get(port, {})
+        for k in ("neighbor_chassis_id", "neighbor_port_id"):
+            if k in new and k in nbr and new[k] != nbr[k]:
+                nbr = {}
+        if state.get(port + "\\nid") != nid:
+            nbr = {}
+        nbr.update(new)
+        state[port] = nbr
+        state[port + "\\nid"] = nid
+        return None
+    for key in (src, src + "\\n" + metric.tags.get("name", "")):
+        for k, v in state.get(key, {}).items():
+            metric.tags[k] = v
+    return metric
+'''
 
 ## Devices send status as OpenConfig enum names; metrics need numbers (the same codes as SNMP).
 [[processors.enum]]
@@ -551,6 +610,11 @@ check_devices() {
     fi
     if [ "$FAILED_COUNT" -ge "$DEVICE_COUNT" ]; then
         die "No device answered, so $unchanged. Check the devices, the username and password, the TLS settings, and that the gNMI ports are reachable"
+    fi
+    LABEL_ERRORS=$(printf '%s\n' "$TEST_LOG" | sed -n -E 's/.* E! \[inputs\.gnmi::(system|lldp)\] /\1: /p' | sort -u)
+    if [ -n "$LABEL_ERRORS" ]; then
+        echo "WARNING: the host name or LLDP subscription failed for some devices, so their metrics lack those labels (devices that did not answer show here too). Telegraf reported:" >&2
+        printf '%s\n' "$LABEL_ERRORS" | sed -n '1,5s/^/  /p' >&2
     fi
 }
 

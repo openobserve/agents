@@ -25,8 +25,41 @@ port) and `name` (the interface name). Devices send the status leaves as OpenCon
 such as `UP`; the config maps them to the numbers above. The paths are vendor-neutral, so
 a device must serve the OpenConfig interfaces model.
 
+The collector also subscribes to the device's host name and LLDP neighbors, every
+`--interval` but at most once a minute, and adds them as labels to every interface
+series, so an alert on a port can name the device and what is cabled to it:
+
+| Label | Holds |
+| --- | --- |
+| `hostname` | the device's host name (`/system/state/hostname`) |
+| `chassis_id` | the device's own LLDP chassis ID (`/lldp/state/chassis-id`), the value its neighbors report as `neighbor_chassis_id` |
+| `neighbor_system_name` | the neighbor's system name |
+| `neighbor_port_id` | the neighbor's port ID: the port the cable ends at |
+| `neighbor_chassis_id` | the neighbor's chassis ID |
+| `neighbor_port_description` | the neighbor's port description |
+
+The neighbor labels are the last neighbor seen on that port. They stay on the port's
+series after the link goes down, so a port-down alert still names what was cabled there,
+until a different neighbor (another LLDP id, chassis ID or port ID) shows up on that port
+or the collector restarts. On a port with several LLDP neighbors the labels switch between
+them and can be incomplete. A port that never had a neighbor has no neighbor labels. A
+device that sends a neighbor's fields one at a time and reuses the LLDP id for a new
+neighbor can show a mix of the two for one sample after the port is re-cabled.
+
+Every time the collector starts, a port's first samples can arrive with only some of
+these labels, or none, before the device's answers do. Each label set is a separate
+series, so for a few minutes queries and alerts can count such a port twice, and an
+upgrade from a collector without these labels starts new series for every port.
+
+`hostname` needs the device to serve the OpenConfig system model, and the other labels the
+OpenConfig LLDP model. Each is a subscription of its own, separate from the interface
+paths, so a device that refuses one keeps its interface metrics and the other labels. The
+installer warns when a device refuses one (not in Kubernetes, where it checks no device),
+and the collector then retries it every 5 minutes. A device that accepts a subscription but
+has nothing to send, such as a port without an LLDP neighbor, just lacks that label.
+
 Devices that share a host name or address but differ in port have the same `source`,
-so their metrics mix.
+so their metrics mix, and so do their host name and neighbor labels.
 
 The dashboard's traffic, error and discard panels use 5-minute rate windows, so keep
 `--interval` at 2 minutes or less.
@@ -197,10 +230,12 @@ fi
 ## Scale
 
 Run one collector per site or network segment, close to its devices, and split a large
-site's devices file across several collectors. The collector holds one gRPC connection
-per device, and each sample of every interface is buffered until it is sent; the config
-buffers up to 500 metrics per device. The Kubernetes manifest limits memory to 1 GiB;
-raise it for large device lists. No sizing measurements have been made for gNMI.
+site's devices file across several collectors. The collector holds three gRPC connections
+per device (interface metrics, host name, LLDP), and a re-run's device check briefly opens
+three more beside the running collector's; a device that limits gNMI sessions below that
+can refuse some of them. Each sample of every interface is buffered until it is sent; the
+config buffers up to 500 metrics per device. The Kubernetes manifest limits memory to
+1 GiB; raise it for large device lists. No sizing measurements have been made for gNMI.
 
 ## Docker
 
@@ -248,8 +283,11 @@ under the `restricted` Pod Security Standard.
 ## Manual config
 
 Write the Telegraf config yourself, for example to mix credentials: one
-`[[inputs.gnmi]]` block per set of credentials, each with as many devices as you like.
-Replace `your_org` and `{authorization_token}`.
+`[[inputs.gnmi]]` block per set of credentials, each with as many devices as you like,
+and, for each, two more with the same devices and credentials: one for the host name and
+one for LLDP. Keep their `sample_interval` at 60s or more even when the interface paths
+sample faster. The Starlark processor adds them to the interface metrics. Replace
+`your_org` and `{authorization_token}`.
 
 ```toml
 [agent]
@@ -324,6 +362,84 @@ Replace `your_org` and `{authorization_token}`.
     path = "/interfaces/interface/state/admin-status"
     subscription_mode = "sample"
     sample_interval = "60s"
+
+# ---- gNMI: host name, then LLDP, of the same devices ----
+## Own Subscribe each, so a device without the system or LLDP model keeps its other metrics.
+## The alias names their errors apart; the slow redial limits their repeats.
+[[inputs.gnmi]]
+  alias = "system"
+  addresses = ["10.0.0.1:6030", "10.0.0.2:57400"]
+  username = "monitor"
+  password = "change-me"
+  tls_enable = true
+  # tls_ca = "/etc/openobserve-gnmi/ca.pem"
+  # insecure_skip_verify = true
+  encoding = "proto"
+  redial = "5m"
+
+  [[inputs.gnmi.subscription]]
+    name = "gnmi_device"
+    origin = "openconfig"
+    path = "/system/state/hostname"
+    subscription_mode = "sample"
+    sample_interval = "60s"
+
+[[inputs.gnmi]]
+  alias = "lldp"
+  addresses = ["10.0.0.1:6030", "10.0.0.2:57400"]
+  username = "monitor"
+  password = "change-me"
+  tls_enable = true
+  # tls_ca = "/etc/openobserve-gnmi/ca.pem"
+  # insecure_skip_verify = true
+  encoding = "proto"
+  redial = "5m"
+
+  [[inputs.gnmi.subscription]]
+    name = "gnmi_device"
+    origin = "openconfig"
+    path = "/lldp/state/chassis-id"
+    subscription_mode = "sample"
+    sample_interval = "60s"
+
+  ## The whole neighbor container, so a neighbor's fields arrive together.
+  [[inputs.gnmi.subscription]]
+    name = "gnmi_lldp_neighbor"
+    origin = "openconfig"
+    path = "/lldp/interfaces/interface/neighbors/neighbor/state"
+    subscription_mode = "sample"
+    sample_interval = "60s"
+
+## Joins host name and LLDP neighbor onto each interface metric by device (source) and port (name).
+## A new neighbor id, chassis ID or port ID drops the port's old labels; other LLDP fields are ignored.
+[[processors.starlark]]
+  namepass = ["gnmi_interface", "gnmi_device", "gnmi_lldp_neighbor"]
+  source = '''
+def apply(metric):
+    src = metric.tags.get("source", "")
+    if metric.name == "gnmi_device":
+        state.setdefault(src, {}).update({k: str(v) for k, v in metric.fields.items()})
+        return None
+    if metric.name == "gnmi_lldp_neighbor":
+        port = src + "\n" + metric.tags.get("name", "")
+        nid = metric.tags.get("id", "")
+        new = {"neighbor_" + k: str(v) for k, v in metric.fields.items()
+               if k in ("system_name", "port_id", "chassis_id", "port_description")}
+        nbr = state.get(port, {})
+        for k in ("neighbor_chassis_id", "neighbor_port_id"):
+            if k in new and k in nbr and new[k] != nbr[k]:
+                nbr = {}
+        if state.get(port + "\nid") != nid:
+            nbr = {}
+        nbr.update(new)
+        state[port] = nbr
+        state[port + "\nid"] = nid
+        return None
+    for key in (src, src + "\n" + metric.tags.get("name", "")):
+        for k, v in state.get(key, {}).items():
+            metric.tags[k] = v
+    return metric
+'''
 
 ## Devices send status as OpenConfig enum names; metrics need numbers (the same codes as SNMP).
 [[processors.enum]]
@@ -424,6 +540,7 @@ sudo telegraf --config /etc/openobserve-gnmi/telegraf.conf --test --test-wait 10
 | `x509: certificate signed by unknown authority` | Self-signed or private-CA certificate: use `--insecure-skip-verify`, or `--tls-ca` with the CA file |
 | `tls: first record does not look like a TLS handshake` | The device speaks plain gRPC: use `--no-tls` |
 | `error reading server preface: EOF` | The device requires TLS but the collector connects without it |
+| `[inputs.gnmi::system]` or `[inputs.gnmi::lldp] Error in plugin: aborted gNMI subscription: rpc error: code = ...`, for example `Unimplemented`, `NotFound` or `InvalidArgument` | The device does not serve the OpenConfig system model (no `hostname` label) or LLDP model (no `chassis_id` or neighbor labels). Its interface metrics are not affected |
 
 Telegraf's errors do not name the device. The installer finds the ones that did not
 answer by checking which devices' samples arrived. Service logs:
