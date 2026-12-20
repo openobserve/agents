@@ -173,7 +173,7 @@ fi
 # Detect OS and architecture
 OS=$(uname | tr '[:upper:]' '[:lower:]')
 ARCH=$(uname -m)
-OTEL_VERSION="0.166.0"
+OTEL_VERSION="0.167.0"
 
 case "$ARCH" in
     x86_64)  ARCH="amd64" ;;
@@ -229,7 +229,7 @@ if $EBPF; then
         METRICS_PIPELINE="
     metrics/obi:
       receivers: [obi]
-      processors: [resourcedetection, resource/hostname, memory_limiter, batch]
+      processors: [resourcedetection, resource/hostname, memory_limiter]
       exporters: [otlphttp/openobserve]"
     fi
 
@@ -310,7 +310,7 @@ if $EBPF; then
         TRACES_PIPELINE="
     traces:
       receivers: [obi]
-      processors: [$TRACES_PROCESSORS, memory_limiter, batch]
+      processors: [$TRACES_PROCESSORS, memory_limiter]
       exporters: [otlphttp/openobserve]"
     fi
 fi
@@ -373,39 +373,51 @@ processors:
   memory_limiter:
     check_interval: 1s
     limit_percentage: 75
-    spike_limit_percentage: 15
-  batch:
-    send_batch_size: 10000
-    timeout: 10s$SERVICE_NAME_PROCESSOR
+    spike_limit_percentage: 15$SERVICE_NAME_PROCESSOR
 
 extensions:
   zpages: {}
 
 exporters:
+  # Each exporter batches up to 10 seconds of data. Its queue is counted in records, because
+  # receivers pass on small requests (at most 100 log lines each). Batches being sent or
+  # retried count too. In a long outage, memory_limiter caps the memory the queue uses.
   otlphttp/openobserve:
     endpoint: $URL
     headers:
       Authorization: "Basic $AUTH_KEY"
+    sending_queue:
+      sizer: items
+      queue_size: 10000000
+      batch:
+        min_size: 10000
+        flush_timeout: 10s
   otlphttp/openobserve_journald:
     endpoint: $URL
     headers:
       Authorization: "Basic $AUTH_KEY"
       stream-name: journald
+    sending_queue:
+      sizer: items
+      queue_size: 10000000
+      batch:
+        min_size: 10000
+        flush_timeout: 10s
 
 service:
   extensions: [zpages]
   pipelines:
     metrics:
       receivers: [hostmetrics]
-      processors: [resourcedetection, resource/hostname, memory_limiter, batch]
+      processors: [resourcedetection, resource/hostname, memory_limiter]
       exporters: [otlphttp/openobserve]
     logs:
       receivers: [filelog/std]
-      processors: [resourcedetection, resource/hostname, memory_limiter, batch]
+      processors: [resourcedetection, resource/hostname, memory_limiter]
       exporters: [otlphttp/openobserve]
     logs/journald:
       receivers: [journald]
-      processors: [resourcedetection, resource/hostname, memory_limiter, batch]
+      processors: [resourcedetection, resource/hostname, memory_limiter]
       exporters: [otlphttp/openobserve_journald]$TRACES_PIPELINE$METRICS_PIPELINE
 EOL
 
