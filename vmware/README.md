@@ -2,7 +2,7 @@
 
 Collects metrics from a vCenter Server or an ESXi host, and ESXi syslog, with the
 [OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib)
-(`otelcol-contrib` 0.166.0) and sends them to OpenObserve. `install.sh` installs it as a Linux
+(`otelcol-contrib` 0.167.0) and sends them to OpenObserve. `install.sh` installs it as a Linux
 service or in Docker, or prints a collector config to run in Kubernetes.
 
 ## What gets collected
@@ -35,14 +35,14 @@ vSphere 7 reached the end of general support on 2025-10-02.
 Create a vCenter user with the built-in **Read-only** role, assigned on the vCenter server,
 the cluster and everything below it (propagate to children).
 
-The installer pins collector 0.166.0 because older versions log in again on every scrape
+The installer pins collector 0.167.0. Versions before 0.166.0 log in again on every scrape
 when the user has the Read-only role, which leaves vCenter sessions behind
 ([upstream issue 52202](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52202)).
 If you run your own collector, use 0.166.0 or later.
 
 ## Linux
 
-Needs systemd, root, `curl` and `tar`. Downloads `otelcol-contrib` 0.166.0 to
+Needs systemd, root, `curl` and `tar`. Downloads `otelcol-contrib` 0.167.0 to
 `/opt/openobserve-vmware`, writes `/etc/openobserve-vmware/config.yaml` and runs it as the
 `openobserve-vmware` service under a system user of the same name.
 
@@ -126,7 +126,7 @@ curl -O https://raw.githubusercontent.com/openobserve/agents/main/vmware/install
 
 The config is written to `vmware-otelcol.yaml` in the current directory, readable only by you,
 and the container runs as your user to read it; run the installer from the same directory each
-time. It pulls `otel/opentelemetry-collector-contrib:0.166.0`, validates the config, then stops
+time. It pulls `otel/opentelemetry-collector-contrib:0.167.0`, validates the config, then stops
 the running collector and starts the new one. If the new container does not start or stops
 within 10 seconds, the installer prints its log, restores the previous `vmware-otelcol.yaml` and
 starts the previous container again. Re-running with an unchanged config leaves the container

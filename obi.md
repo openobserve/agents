@@ -7,7 +7,7 @@ It uses OBI (OpenTelemetry eBPF Instrumentation), which runs inside the collecto
 script already installs, as its `obi` receiver.
 
 Tracing is off by default and turned on per host with `--trace-*` flags. The
-`obi` receiver is at **alpha** stability in otelcol-contrib 0.163.1 (OBI v0.15.2):
+`obi` receiver is at **alpha** stability in otelcol-contrib 0.167.0 (OBI v1.0.1):
 span names and attributes can still change between collector releases.
 
 ## Quick start
@@ -400,21 +400,22 @@ Rules for editing:
 
 ## Design notes
 
-For contributors. Paths refer to the OBI source at v0.15.2, the version bundled in
-otelcol-contrib 0.163.1.
+For contributors. Paths refer to the OBI source at v1.0.1, the version bundled in
+otelcol-contrib 0.167.0. The collector manifest lists the `obi` receiver module, which
+has its own version (v0.15.3); the OBI version is the one its `go.mod` requires.
 
 - **In the existing collector, not a separate service.** One unit, one config, one
   binary; tracing adds the `obi` receiver and a traces pipeline
   (`obi -> resourcedetection, resource/hostname, [resource/service_name] ->
-  memory_limiter, batch -> otlphttp/openobserve`). The cost is that an OBI
+  memory_limiter -> otlphttp/openobserve`). The cost is that an OBI
   start-up failure takes logs and metrics down with it.
 - **Opt-in, explicit selectors only.** Alpha stability, telemetry changes between
   releases and root access argue against enabling it for everyone, and the way
   `open_ports` matches makes any default selector far too broad.
 - **Config v2 only.** In receiver mode OBI reads its config only from the
   collector YAML (`collector/config_linux.go`); the `OTEL_EBPF_*` environment
-  variables are read only by standalone OBI. v2 is the proposed 1.0 format and
-  rejects unknown keys. Nothing deprecated is used.
+  variables are read only by standalone OBI. v2 (`version: "2.0"`) rejects
+  unknown keys. Nothing deprecated is used.
 - <a id="why-root"></a>**Why root.** OBI needs `CAP_BPF`, `CAP_PERFMON`,
   `CAP_SYS_PTRACE`, `CAP_DAC_READ_SEARCH`, `CAP_CHECKPOINT_RESTORE` and
   `CAP_NET_RAW`, and in practice `CAP_SYS_ADMIN` (many distro kernels require it
@@ -457,7 +458,7 @@ otelcol-contrib 0.163.1.
 - **Network flows: one flag, CIDR names as identity.** `--network-flows` adds
   `network.capture.enabled: true`, `network.capture.selection.cidrs` from the flag,
   and `metrics.features: [network]` to the receiver, and a `metrics/obi` pipeline
-  (`obi -> resourcedetection, resource/hostname -> memory_limiter, batch ->
+  (`obi -> resourcedetection, resource/hostname -> memory_limiter ->
   otlphttp/openobserve`). The explicit feature list keeps OBI from also sending
   request rate, error and latency metrics for traced processes. Flow labels without
   Kubernetes are `direction` only (`pkg/export/attributes/attr_defs.go`,
@@ -479,6 +480,13 @@ otelcol-contrib 0.163.1.
   hence the required success line.
 
 ## Tested on
+
+Collector 0.167.0 (OBI v1.0.1) on Ubuntu 22.04 and 24.04 arm64 VMs, with Go, Java,
+Node and Python apps: upgrades from 0.166.0 with and without tracing; port,
+executable and command-line selectors; traces across the two hosts; network flows;
+the collector excluding itself; and rejected flags leaving the install untouched.
+0.166.0 produced the same spans, attribute keys and flow metric for the same
+requests. Not tested: amd64 and RHEL-family kernels.
 
 Collector 0.163.1 on an Ubuntu 24.04 arm64 VM (kernel 6.8), sending to
 OpenObserve, with Python HTTP servers as the traced apps. Covered: flag checks;
@@ -547,4 +555,4 @@ where OBI fails or turns propagation off after start-up.
 - OBI documentation: https://opentelemetry.io/docs/zero-code/obi/
 - OBI source: https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation
 - Collector distribution including OBI:
-  https://github.com/open-telemetry/opentelemetry-collector-releases/blob/v0.163.1/distributions/otelcol-contrib/manifest.yaml
+  https://github.com/open-telemetry/opentelemetry-collector-releases/blob/v0.167.0/distributions/otelcol-contrib/manifest.yaml

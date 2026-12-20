@@ -32,7 +32,7 @@ fi
 
 # Detect architecture
 ARCH=$(uname -m)
-OTEL_VERSION="0.166.0"
+OTEL_VERSION="0.167.0"
 
 if [ "$ARCH" = "x86_64" ]; then
     ARCH="amd64"
@@ -169,23 +169,35 @@ processors:
     check_interval: 1s
     limit_percentage: 75
     spike_limit_percentage: 15
-  batch:
-    send_batch_size: 10000
-    timeout: 10s
 
 extensions:
   zpages: {}
 
 exporters:
+  # Each exporter batches up to 10 seconds of data. Its queue is counted in records, because
+  # receivers pass on small requests (at most 100 log lines each). Batches being sent or
+  # retried count too. In a long outage, memory_limiter caps the memory the queue uses.
   otlp_http/openobserve:
     endpoint: $URL
     headers:
       Authorization: "Basic $AUTH_KEY"
+    sending_queue:
+      sizer: items
+      queue_size: 10000000
+      batch:
+        min_size: 10000
+        flush_timeout: 10s
   otlp_http/openobserve_macos:
     endpoint: $URL
     headers:
       Authorization: "Basic $AUTH_KEY"
       stream-name: macos_unified
+    sending_queue:
+      sizer: items
+      queue_size: 10000000
+      batch:
+        min_size: 10000
+        flush_timeout: 10s
 
 service:
   # launchd never rotates StandardErrorPath and holds the file open, so a renaming
@@ -206,15 +218,15 @@ service:
   pipelines:
     metrics:
       receivers: [host_metrics]
-      processors: [resource_detection/system, memory_limiter, batch]
+      processors: [resource_detection/system, memory_limiter]
       exporters: [otlp_http/openobserve]
     logs:
       receivers: [file_log/std]
-      processors: [resource_detection/system, memory_limiter, batch]
+      processors: [resource_detection/system, memory_limiter]
       exporters: [otlp_http/openobserve]
     logs/macos:
       receivers: [tcp_log/macos]
-      processors: [resource_detection/system, memory_limiter, batch]
+      processors: [resource_detection/system, memory_limiter]
       exporters: [otlp_http/openobserve_macos]
 EOL
 

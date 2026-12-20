@@ -24,7 +24,7 @@ if (-not (Get-Command tar -ErrorAction SilentlyContinue)) {
 # Detect the operating system and its architecture
 $OS = "windows"
 $ARCH = $ENV:PROCESSOR_ARCHITECTURE.ToLower()
-$OTEL_VERSION = "0.166.0"
+$OTEL_VERSION = "0.167.0"
 
 # Architecture check
 $ARCH = if ($ARCH -eq "amd64") { "amd64" } elseif ($ARCH -eq "arm64") { "arm64" } elseif ($ARCH -eq "x86") { "386" } else { $ARCH }
@@ -178,30 +178,36 @@ processors:
     check_interval: 1s
     limit_percentage: 75
     spike_limit_percentage: 15
-  batch:
-    send_batch_size: 10000
-    timeout: 10s
 
 extensions:
   zpages: {}
 
 exporters:
+  # The exporter batches up to 10 seconds of data. Its queue is counted in records, because
+  # receivers pass on small requests (at most 100 log lines each). Batches being sent or
+  # retried count too. In a long outage, memory_limiter caps the memory the queue uses.
   otlphttp/openobserve:
     endpoint: $URL
     headers:
       Authorization: "Basic $AUTH_KEY"
       stream-name: windows
+    sending_queue:
+      sizer: items
+      queue_size: 10000000
+      batch:
+        min_size: 10000
+        flush_timeout: 10s
 
 service:
   extensions: [zpages]
   pipelines:
     metrics:
       receivers: [hostmetrics, windowsperfcounters/processor, windowsperfcounters/memory]
-      processors: [resourcedetection, resource/hostname, memory_limiter, batch]
+      processors: [resourcedetection, resource/hostname, memory_limiter]
       exporters: [otlphttp/openobserve]
     logs:
       receivers: [windowseventlog/application, windowseventlog/security, windowseventlog/setup, windowseventlog/system]
-      processors: [resourcedetection, resource/hostname, memory_limiter, batch]
+      processors: [resourcedetection, resource/hostname, memory_limiter]
       exporters: [otlphttp/openobserve]
 "@
 

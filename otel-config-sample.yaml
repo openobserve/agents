@@ -22,18 +22,24 @@ processors:
     check_interval: 1s
     limit_percentage: 75
     spike_limit_percentage: 15
-  batch:
-    send_batch_size: 10000
-    timeout: 10s
 
 extensions:
   zpages: {}
 
 exporters:
+  # Each exporter batches up to 10 seconds of data. Its queue is counted in records, because
+  # receivers pass on small requests (at most 100 log lines each). Batches being sent or
+  # retried count too. In a long outage, memory_limiter caps the memory the queue uses.
   otlphttp/openobserve:
     endpoint: http://localhost:5080/api/default/
     headers:
       Authorization: "Basic cm9vdEBleGFtcGxlLmNvbTpDb21wbGV4cGFzcyMxMjM="
+    sending_queue:
+      sizer: items
+      queue_size: 10000000
+      batch:
+        min_size: 10000
+        flush_timeout: 10s
   otlp:
     endpoint: localhost:5081
     headers:
@@ -42,15 +48,21 @@ exporters:
       stream-name: default
     tls:
       insecure: true
+    sending_queue:
+      sizer: items
+      queue_size: 10000000
+      batch:
+        min_size: 10000
+        flush_timeout: 10s
 
 service:
   extensions: [zpages]
   pipelines:
     metrics:
       receivers: [hostmetrics]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter]
       exporters: [otlp]
     logs:
       receivers: [filelog/std]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter]
       exporters: [otlp]
