@@ -3,7 +3,7 @@
 # them to OpenObserve. Config-only and --docker modes must keep working on macOS /bin/bash 3.2.
 set -euo pipefail
 
-OTEL_VERSION="0.166.0"
+OTEL_VERSION="0.167.0"
 CONF_DIR=/etc/openobserve-vmware
 CONF_FILE=$CONF_DIR/config.yaml
 CA_PATH=$CONF_DIR/ca.pem
@@ -176,15 +176,12 @@ EOF
     protocol: rfc5424
     enable_octet_counting: true
 processors:
-  batch: {}
   # The receiver leaves the octet count in front of the raw line in the body.
   transform/syslog:
     log_statements:
       - set(log.body, log.attributes["message"]) where log.attributes["message"] != nil
       - delete_key(log.attributes, "message")
 EOF
-    else
-        printf 'processors:\n  batch: {}\n'
     fi
     cat <<EOF
 exporters:
@@ -200,6 +197,13 @@ EOF
     headers:
       Authorization: "Basic $AUTH_KEY"
       stream-name: vmware_syslog
+    # Limited in bytes, because log lines vary in length and the container in kubernetes.yaml
+    # may use 512 MiB. Batches being sent or retried count too.
+    sending_queue:
+      sizer: bytes
+      queue_size: 33554432
+      batch:
+        sizer: items
 EOF
     fi
     cat <<EOF
@@ -211,14 +215,13 @@ service:
   pipelines:
     metrics:
       receivers: [vcenter]
-      processors: [batch]
       exporters: [otlp_http/metrics]
 EOF
     if $SYSLOG; then
         cat <<EOF
     logs:
       receivers: [syslog]
-      processors: [transform/syslog, batch]
+      processors: [transform/syslog]
       exporters: [otlp_http/logs]
 EOF
     fi
